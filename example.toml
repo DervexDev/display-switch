@@ -1,0 +1,24 @@
+# Run setup to get IDs for the current machine. This sample illustrates two monitors.
+switch_on_start = false
+poll_ms = 300
+debounce_ms = 500
+retry_ms = 1000
+retries = 5
+
+[[usb]]
+id = "1234:abcd"
+# serial = "replace with an exact serial from list"
+
+[[monitors]]
+id = "replace with the first monitor ID"
+name = "Ultrawide"
+profile = "lg"
+on_connect = "HDMI 2"
+# For a single-computer installation, you can optionally add
+# on_disconnect = "DisplayPort 1"
+
+[[monitors]]
+id = "replace with the second monitor ID"
+name = "Side monitor"
+profile = "standard"
+on_connect = "DP1"

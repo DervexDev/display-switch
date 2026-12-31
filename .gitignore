@@ -1,0 +1,9 @@
+/target/
+/dist/
+/local/
+*.app/
+*.exe
+*.zip
+.DS_Store
+*.log
+*.toml.bak
