@@ -201,12 +201,22 @@ impl Link {
             link.GetArguments(&mut arguments)?;
         }
         let string = |buf: &[u16]| OsString::from_wide(buf.split(|c| *c == 0).next().unwrap());
+        let target = PathBuf::from(string(&target));
+        // Explorer can expand an 8.3 directory name (e.g. RUNNER~1) when
+        // saving a shortcut. Compare resolved files when spellings differ.
+        // A missing target must still match the exact expected path.
+        let same_target = target.as_os_str().eq_ignore_ascii_case(exe.as_os_str())
+            || (target.is_absolute()
+                && matches!(
+                    (target.canonicalize(), exe.canonicalize()),
+                    (Ok(actual), Ok(expected)) if actual == expected
+                ));
         ensure!(
-            !self.path.is_symlink()
-                && string(&target).eq_ignore_ascii_case(exe.as_os_str())
-                && string(&arguments) == self.args,
-            "Another shortcut already uses {}",
-            self.path.display()
+            !self.path.is_symlink() && same_target && string(&arguments) == self.args,
+            "Another shortcut already uses {} (target {}, expected {})",
+            self.path.display(),
+            target.display(),
+            exe.display()
         );
         Ok(true)
     }
@@ -399,7 +409,10 @@ mod tests {
                 assert!(!link.exists(&exe)?);
                 link.create(&exe)?;
                 assert!(link.exists(&exe)?);
-                assert!(link.exists(&temp.path().join("other.exe")).is_err());
+                assert!(link.exists(&exe.canonicalize()?)?);
+                let other_exe = temp.path().join("other.exe");
+                fs::write(&other_exe, [])?;
+                assert!(link.exists(&other_exe).is_err());
                 let other = Link {
                     path: link.path,
                     args: "other",
