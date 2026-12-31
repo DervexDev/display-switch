@@ -476,13 +476,14 @@ dependencies = [
 
 [[package]]
 name = "display-switch"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "clap",
  "core-foundation 0.10.1",
  "dirs",
  "eframe",
+ "image",
  "io-kit-sys",
  "mach2",
  "serde",

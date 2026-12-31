@@ -87,7 +87,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            switch_on_start: false,
+            switch_on_start: true,
             poll_ms: 300,
             debounce_ms: 500,
             retry_ms: 1000,
@@ -200,6 +200,17 @@ pub fn default_path() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn switch_on_launch_defaults_to_on_but_respects_opt_out() {
+        assert!(Config::default().switch_on_start);
+        assert!(toml::from_str::<Config>("").unwrap().switch_on_start);
+        assert!(
+            !toml::from_str::<Config>("switch_on_start = false")
+                .unwrap()
+                .switch_on_start
+        );
+    }
+
     #[test]
     fn full_usb_identity_and_optional_serial() {
         let d = UsbDevice {

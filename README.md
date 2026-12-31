@@ -9,17 +9,27 @@ A single desktop app contains the device picker, login installer and background 
 1. Enable DDC/CI in your monitor's menu if it has that option. Start with both computers awake and signed in.
 2. Open **Display Switch.app** or **Display Switch.exe**. In **Devices**, choose a USB device that moves with the KVM. A microphone or keyboard receiver usually works. Avoid hubs or emulated keyboards that stay attached to both hosts.
 3. Check each monitor you want to control. Choose **Standard DDC/CI** for most displays, or **LG alternate** for a compatible LG. Pick the port on the monitor connected to **this computer**.
-4. Choose **Check setup**. This checks device presence and the display control route without sending an input change. **Save only** stores the choices. **Install & start** saves them, starts the watcher and registers it for future logins. You can close the window.
+4. Choose **Check setup**. This checks device presence and the display control route without sending an input change. **Save only** stores the choices. **Install & start** saves them, starts the watcher and registers it for future logins. If your USB device is already connected, the watcher selects this computer’s inputs by default. You can close the window.
 5. On the other computer, choose the same USB device and that computer's own monitor port. Switch the KVM once in each direction.
 
 For example, a laptop connected to HDMI 2 and a desktop connected to DisplayPort 1 each select their own port when the microphone arrives. Leave **Switch to another port on disconnect** off when both machines run the watcher. If only one computer can control the screen, configure both ports on that computer and keep it awake.
 
 ## Daily use
 
-- Open the app in your Applications folder or Start menu to change settings. **Save changes** updates the running watcher. **Update & restart** installs the version you opened.
+- After installation you can delete the downloaded copy. Keep the installed app in your user Applications folder or open it from the Windows Start menu. The window follows your system’s light or dark appearance.
+- **Save changes** is available while you have unsaved edits. Saving updates the running watcher. **Restart** starts the watcher again with the saved settings. When you have edits, **Update & restart** saves them first.
 - **Devices** shows the USB group and external monitors. Use **Refresh list** after changing video cables. The group is connected while any selected USB device is present. Select a serial number to distinguish identical devices or enter a hexadecimal vendor and product ID if the device is on the other host.
-- **Options** controls timing and switching on launch. By default, the watcher waits for a new USB connection. It never switches away just because the trigger is missing at login.
-- **Switch inputs now** sends the selected commands after confirmation. Use **View log** to troubleshoot. **Uninstall** stops the installed watcher, removes login startup and keeps settings. On Windows, use the downloaded copy with the installed window closed to remove the installed executable as well. Windows locks the executable of a running settings window.
+- In **Options**, **Switch on launch** applies when the watcher starts at login, installation or restart. Opening the settings window does not switch inputs. Turn the option off to wait for the next USB connection. An absent trigger at startup never causes a switch.
+- **Switch inputs now** sends the selected commands after confirmation. Use **View log** to troubleshoot.
+
+## Update or uninstall
+
+To update, close the installed settings window, open the new download and choose **Restart** or **Update & restart**. This installs the version you opened and restarts the watcher. Existing settings take priority over new defaults, including an explicit `switch_on_start = false`.
+
+Choose **Options → Uninstall** and confirm. This stops the watcher, removes login startup and keeps the settings, backup and logs.
+
+- **macOS** removes the LaunchAgent and the app copy created by the installer. If you placed the app in your user Applications folder yourself, you can delete it after quitting.
+- **Windows** removes the Startup and Start menu shortcuts. To remove the installed executable in the same step, close the installed window and uninstall from the downloaded copy. If you uninstall from the installed app, quit and delete the remaining executable at the path listed below.
 
 ## Compatibility
 

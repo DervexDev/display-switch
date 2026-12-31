@@ -4,14 +4,6 @@ use crate::{
 };
 use eframe::egui::*;
 
-pub const BACK: Color32 = Color32::from_rgb(244, 245, 250);
-pub const LINE: Color32 = Color32::from_rgb(222, 225, 236);
-pub const ACCENT: Color32 = Color32::from_rgb(77, 61, 210);
-pub const INK: Color32 = Color32::from_rgb(32, 35, 57);
-pub const MUTED: Color32 = Color32::from_rgb(91, 100, 124);
-pub const GREEN: Color32 = Color32::from_rgb(0, 125, 86);
-pub const RED: Color32 = Color32::from_rgb(171, 43, 48);
-
 fn fonts(ctx: &Context) {
     // Read the system's own fonts, falling back to egui's built-in font set.
     let mut defs = FontDefinitions::default();
@@ -55,8 +47,8 @@ pub fn emphasis(text: impl Into<String>) -> RichText {
 
 pub fn theme(ctx: &Context) {
     fonts(ctx);
-    ctx.set_visuals(Visuals::light());
-    ctx.style_mut(|s| {
+    ctx.set_theme(ThemePreference::System);
+    ctx.all_styles_mut(|s| {
         for style in [TextStyle::Button, TextStyle::Body] {
             s.text_styles.insert(style, FontId::proportional(14.5));
         }
@@ -65,34 +57,57 @@ pub fn theme(ctx: &Context) {
         s.spacing.interact_size.y = 32.;
         s.spacing.icon_width = 18.;
         s.spacing.icon_spacing = 7.;
-        s.visuals.override_text_color = Some(INK);
-        s.visuals.selection.bg_fill = Color32::from_rgb(226, 223, 255);
-        s.visuals.selection.stroke = Stroke::new(1.7_f32, ACCENT);
-        s.visuals.hyperlink_color = ACCENT;
-        s.visuals.window_fill = Color32::WHITE;
-        s.visuals.extreme_bg_color = BACK;
-        s.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE);
-        let style = &mut s.visuals.widgets;
-        for w in [
-            &mut style.inactive,
-            &mut style.hovered,
-            &mut style.open,
-            &mut style.active,
+        let v = &mut s.visuals;
+        let rgb = Color32::from_rgb;
+        let dark = v.dark_mode;
+        let choose = |light, night| if dark { night } else { light };
+        let ink = choose(rgb(32, 35, 57), rgb(239, 241, 252));
+        let muted = choose(rgb(91, 100, 124), rgb(175, 182, 206));
+        let accent = choose(rgb(77, 61, 210), rgb(174, 166, 255));
+        let field = choose(rgb(244, 245, 250), rgb(44, 47, 64));
+        let hover = choose(rgb(235, 233, 255), rgb(56, 55, 87));
+        let selected = choose(rgb(226, 223, 255), rgb(66, 62, 108));
+        let line = choose(rgb(222, 225, 236), rgb(62, 66, 86));
+
+        v.override_text_color = Some(ink);
+        v.weak_text_color = Some(muted);
+        v.selection.bg_fill = selected;
+        v.selection.stroke = Stroke::new(1.7_f32, accent);
+        v.hyperlink_color = accent;
+        v.error_fg_color = choose(rgb(171, 43, 48), rgb(255, 143, 148));
+        v.panel_fill = choose(field, rgb(22, 24, 34));
+        v.window_fill = choose(Color32::WHITE, rgb(32, 35, 48));
+        v.window_stroke = Stroke::new(1.0_f32, line);
+        v.extreme_bg_color = field;
+        v.disabled_alpha = 0.45;
+        let widgets = &mut v.widgets;
+        widgets.noninteractive.bg_stroke = v.window_stroke;
+        for (w, fill) in [
+            (&mut widgets.inactive, field),
+            (&mut widgets.hovered, hover),
+            (&mut widgets.open, selected),
+            (&mut widgets.active, selected),
         ] {
             w.corner_radius = CornerRadius::same(7);
-            w.fg_stroke = Stroke::new(1.5_f32, INK);
-            w.bg_stroke = Stroke::new(1.0_f32, LINE);
-            w.weak_bg_fill = BACK;
+            w.fg_stroke = Stroke::new(1.5_f32, ink);
+            w.bg_stroke = v.window_stroke;
+            w.weak_bg_fill = fill;
+            w.bg_fill = fill;
         }
-        style.inactive.bg_fill = BACK;
-        style.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-        style.hovered.weak_bg_fill = Color32::from_rgb(235, 233, 255);
-        style.active.weak_bg_fill = Color32::from_rgb(221, 218, 250);
+        widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent);
     });
 }
 
+pub fn success(v: &Visuals) -> Color32 {
+    if v.dark_mode {
+        Color32::from_rgb(89, 222, 177)
+    } else {
+        Color32::from_rgb(0, 125, 86)
+    }
+}
+
 pub fn subtle(s: impl Into<String>) -> RichText {
-    RichText::new(s).size(13.5).color(MUTED)
+    RichText::new(s).size(13.5).weak()
 }
 
 pub fn dot(ui: &mut Ui, color: Color32) {
@@ -103,7 +118,11 @@ pub fn dot(ui: &mut Ui, color: Color32) {
 pub fn primary(ui: &mut Ui, s: &str) -> Response {
     ui.add(
         Button::new(emphasis(s).color(Color32::WHITE))
-            .fill(ACCENT)
+            .fill(if ui.visuals().dark_mode {
+                Color32::from_rgb(98, 79, 223)
+            } else {
+                ui.visuals().hyperlink_color
+            })
             .stroke(Stroke::NONE)
             .min_size(vec2(142., 38.))
             .corner_radius(8),
@@ -111,32 +130,35 @@ pub fn primary(ui: &mut Ui, s: &str) -> Response {
     .on_hover_cursor(CursorIcon::PointingHand)
 }
 
-pub fn secondary(ui: &mut Ui, s: &str) -> Response {
-    ui.add(
-        Button::new(RichText::new(s).color(INK))
-            .min_size(vec2(106., 38.))
-            .corner_radius(8),
-    )
+pub fn secondary(s: &str) -> Button<'_> {
+    Button::new(s).min_size(vec2(106., 38.)).corner_radius(8)
 }
 
 pub fn link(ui: &mut Ui, s: &str) -> Response {
-    ui.add(Button::new(RichText::new(s).size(14.).color(ACCENT)).frame(false))
-        .on_hover_cursor(CursorIcon::PointingHand)
+    ui.add(
+        Button::new(
+            RichText::new(s)
+                .size(14.)
+                .color(ui.visuals().hyperlink_color),
+        )
+        .frame(false),
+    )
+    .on_hover_cursor(CursorIcon::PointingHand)
 }
 
 pub fn heading(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.set_min_height(31.);
-        ui.label(emphasis(title).color(INK).size(17.).strong());
+        ui.label(emphasis(title).size(17.).strong());
         ui.with_layout(Layout::right_to_left(Align::Center), right);
     });
 }
 
 pub fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
     Frame::new()
-        .fill(Color32::WHITE)
+        .fill(ui.visuals().window_fill)
         .inner_margin(Margin::symmetric(18, 15))
-        .stroke(Stroke::new(1.0_f32, LINE))
+        .stroke(ui.visuals().window_stroke)
         .corner_radius(13)
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -196,15 +218,15 @@ pub fn trigger_row(ui: &mut Ui, t: &mut Trigger, devices: &[UsbDevice]) -> bool 
             *t = new;
         }
         let (color, state) = if found.is_some() {
-            (GREEN, "Connected")
+            (success(ui.visuals()), "Connected")
         } else {
-            (MUTED, "Waiting")
+            (ui.visuals().weak_text_color(), "Waiting")
         };
         dot(ui, color);
         ui.label(RichText::new(state).size(13.5).color(color));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add(
-                Button::new(RichText::new("×").size(20.).color(MUTED))
+                Button::new(RichText::new("×").size(20.).weak())
                     .frame(false)
                     .min_size(vec2(28., 28.)),
             )
@@ -363,4 +385,46 @@ pub fn timing(ui: &mut Ui, c: &mut Config) {
             ui.label("Retry delay");
         });
     });
+}
+
+/// Sample the full icon once per display scale. A single bilinear sample from
+/// the 256px source misses most of the thin strokes at the header's size.
+pub struct HeaderIcon {
+    source: image::RgbaImage,
+    texture: Option<TextureHandle>,
+}
+
+impl HeaderIcon {
+    pub fn new(icon: IconData) -> Self {
+        // Filter premultiplied colors so transparent pixels cannot tint the edges.
+        let mut source = image::RgbaImage::from_raw(icon.width, icon.height, icon.rgba)
+            .expect("valid decoded icon");
+        for pixel in source.pixels_mut() {
+            let [r, g, b, a] = pixel.0;
+            pixel.0 = Color32::from_rgba_unmultiplied(r, g, b, a).to_array();
+        }
+        Self {
+            source,
+            texture: None,
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let scale = ui.pixels_per_point();
+        let pixels = (48. * scale).round() as u32;
+        let size = [pixels as usize; 2];
+        if self.texture.as_ref().is_some_and(|t| t.size() != size) {
+            self.texture = None;
+        }
+        let texture = self.texture.get_or_insert_with(|| {
+            let resized =
+                image::imageops::resize(&self.source, pixels, pixels, image::imageops::Lanczos3);
+            ui.ctx().load_texture(
+                "app-icon",
+                ColorImage::from_rgba_premultiplied(size, &resized),
+                TextureOptions::LINEAR,
+            )
+        });
+        ui.image((texture.id(), Vec2::splat(pixels as f32 / scale)));
+    }
 }

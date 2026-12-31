@@ -1,5 +1,5 @@
 # Run setup to get IDs for the current machine. This sample illustrates two monitors.
-switch_on_start = false
+switch_on_start = true
 poll_ms = 300
 debounce_ms = 500
 retry_ms = 1000

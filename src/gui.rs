@@ -29,15 +29,13 @@ pub fn run(path: PathBuf) -> Result<()> {
         Box::new(move |cc| {
             let ctx = &cc.egui_ctx;
             theme(ctx);
-            let texture = ctx.load_texture(
-                "app-icon",
-                ColorImage::from_rgba_unmultiplied(
-                    [icon.width as usize, icon.height as usize],
-                    &icon.rgba,
-                ),
-                TextureOptions::LINEAR,
-            );
-            Ok(Box::new(App::new(path, texture)))
+            let mut app = App::new(path, icon);
+            #[cfg(feature = "capture")]
+            if std::env::var_os("DISPLAY_SWITCH_CAPTURE_OPTIONS").is_some() {
+                app.page = Page::Options;
+            }
+            app.refresh();
+            Ok(Box::new(app))
         }),
     )
     .map_err(|e| anyhow!("Could not open Display Switch: {e}"))
@@ -85,8 +83,9 @@ enum Action {
 
 struct App {
     path: PathBuf,
-    icon: TextureHandle,
+    icon: HeaderIcon,
     config: Config,
+    saved: Config,
     devices: Vec<UsbDevice>,
     displays: Vec<Display>,
     page: Page,
@@ -100,7 +99,7 @@ struct App {
 }
 
 impl App {
-    fn new(path: PathBuf, icon: TextureHandle) -> Self {
+    fn new(path: PathBuf, icon: IconData) -> Self {
         let loaded = load_settings(&path);
         let (config, message) = match loaded {
             Ok(c) => (c, None),
@@ -109,9 +108,16 @@ impl App {
                 Some((format!("Settings could not be loaded. {e:#}"), true)),
             ),
         };
-        let mut app = Self {
+        // An embedded preset can be saved on first use without editing it first.
+        let saved = if path.is_file() {
+            config.clone()
+        } else {
+            Config::default()
+        };
+        Self {
             path,
-            icon,
+            icon: HeaderIcon::new(icon),
+            saved,
             config,
             devices: vec![],
             displays: vec![],
@@ -123,13 +129,30 @@ impl App {
             last_usb: Instant::now(),
             scan_error: None,
             manual_id: None,
-        };
-        #[cfg(feature = "capture")]
-        if std::env::var_os("DISPLAY_SWITCH_CAPTURE_OPTIONS").is_some() {
-            app.page = Page::Options;
         }
-        app.refresh();
-        app
+    }
+
+    fn changed(&self) -> bool {
+        self.config != self.saved
+    }
+
+    fn primary_label(&self) -> &'static str {
+        if !self.installed {
+            "Install & start"
+        } else if self.changed() {
+            "Update & restart"
+        } else {
+            "Restart"
+        }
+    }
+
+    fn save_if_needed(&mut self) -> Result<()> {
+        if !self.changed() && self.path.try_exists()? {
+            return Ok(());
+        }
+        self.config.save(&self.path)?;
+        self.saved.clone_from(&self.config);
+        Ok(())
     }
 
     fn usb(&mut self) {
@@ -199,7 +222,7 @@ impl App {
                 Ok("Input commands sent. Check the picture on each selected display.".into())
             }
             Action::Save => {
-                self.config.save(&self.path)?;
+                self.save_if_needed()?;
                 Ok(if self.installed {
                     "Changes saved. The watcher will reload them."
                 } else {
@@ -212,33 +235,49 @@ impl App {
                     config::default_path()? == self.path,
                     "Login startup requires the default settings file."
                 );
-                self.config.save(&self.path)?;
-                startup::install().context("Saved settings but could not install the watcher")?;
+                let installed = self.installed;
+                // Restart the watcher without replacing an unchanged config or its backup.
+                // Running an updated app from outside the install folder also upgrades it.
+                self.save_if_needed()?;
+                startup::install().context("Could not start the installed watcher")?;
                 self.refresh();
-                Ok("Installed for this user. You can close the window.".into())
+                Ok(if installed {
+                    "Watcher restarted."
+                } else {
+                    "Installed for this user. You can close the window."
+                }
+                .into())
             }
             Action::Remove => unreachable!(),
         }
     }
 
     fn header(&mut self, ctx: &Context) {
+        let v = &ctx.style().visuals;
         TopBottomPanel::top("header")
             .default_height(89.0)
             .frame(
                 Frame::new()
-                    .fill(Color32::WHITE)
+                    .fill(v.window_fill)
                     .inner_margin(Margin::symmetric(22, 16))
-                    .stroke(Stroke::new(1.0_f32, LINE)),
+                    .stroke(v.window_stroke),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.image((self.icon.id(), vec2(49., 49.)));
+                    self.icon.show(ui);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.;
                         ui.spacing_mut().interact_size.y = 18.;
-                        ui.label(emphasis("Display Switch").size(21.).strong().color(INK));
+                        ui.label(emphasis("Display Switch").size(21.).strong());
                         ui.horizontal(|ui| {
-                            dot(ui, if self.installed { GREEN } else { MUTED });
+                            dot(
+                                ui,
+                                if self.installed {
+                                    success(v)
+                                } else {
+                                    v.weak_text_color()
+                                },
+                            );
                             ui.label(subtle(if self.installed {
                                 "Installed at login"
                             } else {
@@ -249,7 +288,7 @@ impl App {
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         Frame::new()
-                            .fill(BACK)
+                            .fill(v.extreme_bg_color)
                             .corner_radius(10)
                             .inner_margin(3)
                             .show(ui, |ui| {
@@ -260,14 +299,22 @@ impl App {
                                     let selected = self.page == page;
                                     let button = Button::new(
                                         RichText::new(name)
-                                            .color(if selected { ACCENT } else { MUTED })
+                                            .color(if selected {
+                                                v.hyperlink_color
+                                            } else {
+                                                v.weak_text_color()
+                                            })
                                             .size(14.),
                                     )
                                     .min_size(vec2(86., 30.))
                                     .corner_radius(8)
-                                    .fill(if selected { Color32::WHITE } else { BACK })
+                                    .fill(if selected {
+                                        v.window_fill
+                                    } else {
+                                        v.extreme_bg_color
+                                    })
                                     .stroke(if selected {
-                                        Stroke::new(1.0_f32, LINE)
+                                        v.window_stroke
                                     } else {
                                         Stroke::NONE
                                     });
@@ -371,7 +418,7 @@ impl App {
                         let changed = ui
                             .add_enabled(
                                 enabled || count == 1,
-                                Checkbox::new(&mut enabled, emphasis(&d.name).color(INK)),
+                                Checkbox::new(&mut enabled, emphasis(&d.name)),
                             )
                             .on_hover_text(&d.id)
                             .changed();
@@ -414,7 +461,7 @@ impl App {
                 "Switch on launch if the USB device is already connected",
             );
             ui.label(subtle(
-                "Leave this off to wait for the next USB connection after login.",
+                "Turn this off to wait for the next USB connection after login.",
             ));
         });
         ui.add_space(4.);
@@ -452,21 +499,22 @@ impl App {
     }
 
     fn footer(&mut self, ctx: &Context) -> Option<Action> {
+        let v = &ctx.style().visuals;
         let mut take = None;
         TopBottomPanel::bottom("actions")
             .min_height(100.0)
             .default_height(100.0)
             .frame(
                 Frame::new()
-                    .fill(Color32::WHITE)
-                    .stroke(Stroke::new(1.0_f32, LINE))
+                    .fill(v.window_fill)
+                    .stroke(v.window_stroke)
                     .inner_margin(Margin::symmetric(23, 16)),
             )
             .show(ctx, |ui| {
                 if let Some((msg, error)) = &self.message {
-                    ui.colored_label(if *error { RED } else { GREEN }, msg);
+                    ui.colored_label(if *error { v.error_fg_color } else { success(v) }, msg);
                 } else if let Some(msg) = &self.scan_error {
-                    ui.colored_label(RED, msg);
+                    ui.colored_label(v.error_fg_color, msg);
                 } else {
                     ui.label(subtle(if self.installed {
                         "The watcher runs in the background when this window is closed."
@@ -476,28 +524,25 @@ impl App {
                 }
                 ui.add_space(3.);
                 ui.horizontal(|ui| {
-                    if secondary(ui, "Check setup").clicked() {
+                    if ui.add(secondary("Check setup")).clicked() {
                         take = Some(Action::Check);
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let name = if self.installed {
-                            "Update & restart"
-                        } else {
-                            "Install & start"
-                        };
-                        if primary(ui, name).clicked() {
+                        let mut start = primary(ui, self.primary_label());
+                        if self.installed {
+                            start = start.on_hover_text(
+                                "Use this version of Display Switch and restart the watcher.",
+                            );
+                        }
+                        if start.clicked() {
                             take = Some(Action::Install);
                         }
-                        if secondary(
-                            ui,
-                            if self.installed {
-                                "Save changes"
-                            } else {
-                                "Save only"
-                            },
-                        )
-                        .clicked()
-                        {
+                        let save = if self.installed {
+                            "Save changes"
+                        } else {
+                            "Save only"
+                        };
+                        if ui.add_enabled(self.changed(), secondary(save)).clicked() {
                             take = Some(Action::Save);
                         }
                     });
@@ -519,7 +564,7 @@ impl eframe::App for App {
         CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(BACK)
+                    .fill(ctx.style().visuals.panel_fill)
                     .inner_margin(Margin::symmetric(24, 12)),
             )
             .show(ctx, |ui| {
@@ -535,6 +580,8 @@ impl eframe::App for App {
             });
         if previous != self.config {
             self.message = None;
+            // The footer is laid out before the controls it reflects.
+            ctx.request_repaint();
         }
         if let Some(what) = self.pending {
             let remove = matches!(what, Action::Remove);
@@ -556,7 +603,7 @@ impl eframe::App for App {
                 ui.heading(title);
                 ui.label(description);
                 ui.horizontal(|ui| {
-                    if secondary(ui, "Cancel").clicked() {
+                    if ui.add(secondary("Cancel")).clicked() {
                         self.pending = None;
                     }
                     if primary(ui, button).clicked() {
@@ -608,6 +655,7 @@ mod tests {
         let home = tempfile::tempdir()?;
         let path = home.path().join("config.toml");
         let draft = load_settings(&path)?;
+        assert!(draft.switch_on_start);
         assert!(!path.exists());
         #[cfg(not(feature = "personal"))]
         assert_eq!(draft, Config::default());
@@ -621,6 +669,7 @@ mod tests {
         let home = tempfile::tempdir()?;
         let path = home.path().join("settings.toml");
         let mut settings: Config = toml::from_str(include_str!("../example.toml"))?;
+        settings.switch_on_start = false;
         settings.poll_ms = 700;
         settings.save(&path)?;
         assert_eq!(load_settings(&path)?, settings);
@@ -628,5 +677,59 @@ mod tests {
         assert!(load_settings(&path).is_err());
         assert_eq!(std::fs::read_to_string(path)?, "unfinished =");
         Ok(())
+    }
+
+    #[test]
+    fn footer_tracks_changes_reverts_and_successful_saves() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let path = home.path().join("config.toml");
+        let initial: Config = toml::from_str(include_str!("../example.toml"))?;
+        initial.save(&path)?;
+        let mut app = App::new(path.clone(), IconData::default());
+        assert_eq!(app.primary_label(), "Install & start");
+        app.installed = true;
+        assert!(!app.changed());
+        assert_eq!(app.primary_label(), "Restart");
+
+        app.config.switch_on_start = !initial.switch_on_start;
+        assert!(app.changed());
+        assert_eq!(app.primary_label(), "Update & restart");
+        app.config.switch_on_start = initial.switch_on_start;
+        assert!(!app.changed());
+        assert_eq!(app.primary_label(), "Restart");
+        app.save_if_needed()?;
+        let backup = path.with_extension("toml.bak");
+        assert!(!backup.exists());
+
+        app.config.monitors[0].on_connect = "invalid".into();
+        assert!(app.act(Action::Save).is_err());
+        assert!(app.changed());
+        app.config.monitors[0].on_connect = "DisplayPort 1".into();
+        app.act(Action::Save)?;
+        assert!(!app.changed());
+        assert_eq!(app.primary_label(), "Restart");
+        assert_eq!(Config::load(&path)?, app.config);
+        app.save_if_needed()?;
+        assert_eq!(Config::load(&backup)?, initial);
+        Ok(())
+    }
+
+    #[test]
+    fn follows_os_theme_changes_while_open() {
+        let ctx = Context::default();
+        theme(&ctx);
+        for system in [Theme::Light, Theme::Dark, Theme::Light] {
+            let input = RawInput {
+                system_theme: Some(system),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                assert_eq!(ctx.theme(), system);
+                let v = &ctx.style().visuals;
+                assert_eq!(v.dark_mode, system == Theme::Dark);
+                assert_eq!(v.window_fill.r() < v.text_color().r(), v.dark_mode);
+                assert_eq!(v.panel_fill.r() < v.weak_text_color().r(), v.dark_mode);
+            });
+        }
     }
 }

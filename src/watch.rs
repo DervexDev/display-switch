@@ -340,7 +340,7 @@ mod tests {
     fn only_retries_failed_display_and_stops_at_limit() {
         let c = two_displays();
         let mut s = State {
-            switch_on_start: true,
+            switch_on_start: c.switch_on_start,
             ..Default::default()
         };
         let t = Instant::now();
