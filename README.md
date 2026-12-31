@@ -86,7 +86,9 @@ Use a current stable Rust toolchain, Apple command line tools on macOS, or MSVC 
 - Run `cargo run --locked` to open the settings window. Run `cargo test --locked`, `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` for local checks.
 - **macOS** — run `make macos` on Apple silicon. The ad hoc signed bundle is in `target/release/Display Switch.app`.
 - **Windows** — run `cargo build --locked --release` on x64 Windows. The standalone executable is in `target/release/display-switch.exe`. The project embeds icon and version resources and does not sign Windows builds.
-- **Optional local presets** — place a validated TOML file in `local/macos.toml` or `local/windows.toml` and build with `make macos FEATURES="--features personal"` or `cargo build --locked --release --features personal`. The preset applies only when there are no saved settings. The local directory is ignored by Git. Keep personalized binaries private, since they contain device identifiers. Default builds and CI do not include presets.
+- **Optional local presets** — place a validated TOML file in `local/macos.toml` or `local/windows.toml` and build with `make macos FEATURES="--features personal"` or `cargo build --locked --release --features personal`. The preset applies only when there are no saved settings. The local directory is ignored by Git. Keep personalized binaries private, since they contain device identifiers. Default builds and GitHub releases do not include presets.
+- **CI** — every push to `main` and every pull request is checked for formatting, lint and tests on both platforms.
+- **Releases** — raise the version in `Cargo.toml`, `Cargo.lock` and `assets/Info.plist`, then push to `main`. The release workflow builds both apps and publishes them with a matching `v` tag. It runs only when files that go into the app change and skips versions that are already released.
 
 ## Background and license
 

@@ -1,0 +1,127 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    # Only files that go into the app. Documentation and workflow edits are ignored.
+    paths:
+      - src/**
+      - assets/**
+      - build.rs
+      - Cargo.toml
+      - Cargo.lock
+      - Makefile
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  version:
+    name: Check version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      ref: ${{ steps.version.outputs.ref }}
+      needed: ${{ steps.version.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for an existing release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -er '.packages[0].version')
+          tag="v$version"
+          if [ "$(grep -cF "<string>$version</string>" assets/Info.plist)" != 2 ]; then
+            echo "::error file=assets/Info.plist::Both bundle versions must match $version from Cargo.toml."
+            exit 1
+          fi
+          needed=true
+          if gh release view "$tag" >/dev/null 2>&1; then
+            needed=false
+            echo "::notice::$tag is already released. Raise the version to publish newer changes."
+          fi
+          # A tag that was pushed by hand is built exactly as tagged.
+          ref=$GITHUB_SHA
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            ref="refs/tags/$tag"
+          fi
+          {
+            echo "version=$version"
+            echo "ref=$ref"
+            echo "needed=$needed"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: version
+    if: needs.version.outputs.needed == 'true'
+    strategy:
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # The release profile lets the build below reuse these dependencies.
+      - name: Test
+        run: cargo test --locked --release
+      - name: Build macOS app
+        if: runner.os == 'macOS'
+        run: |
+          make macos
+          ditto -c -k --keepParent "target/release/Display Switch.app" "Display-Switch-$VERSION-macos-arm64.zip"
+      - name: Build Windows app
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo build --locked --release
+          cp target/release/display-switch.exe "Display-Switch-$VERSION-windows-x64.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: Display-Switch-*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          NOTES: |
+            - **macOS (Apple silicon)**: unzip and open **Display Switch.app**. If macOS blocks it, allow it in **System Settings → Privacy & Security**.
+            - **Windows (x64)**: open the `.exe`. If SmartScreen appears, choose **More info → Run anyway**.
+
+            Choose **Install & start**, or **Restart** to update an installed copy.
+        run: gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "Display Switch $VERSION" --notes "$NOTES" --generate-notes
