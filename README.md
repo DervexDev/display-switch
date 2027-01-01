@@ -49,6 +49,15 @@ Standard uses VCP 0x60. LG alternate uses VCP 0xF4 with source address 0x50 incl
 
 **If the monitor stays on the wrong input**, check whether it remains visible from the other computer and whether the USB device actually moves. A successful send means the driver accepted a command. Some monitors report a misleading current input or block DDC from inactive ports. Docks and adapters can also block DDC. Try a direct cable, check for competing switchers and use the monitor buttons to recover. Try the single-computer setup above if necessary.
 
+## Tested with
+
+| Computer | Monitor | Input | Protocol | Status |
+| --- | --- | --- | --- | --- |
+| MacBook with Apple silicon | LG UltraGear+ 3440 × 1440, 240 Hz | HDMI 2 | LG alternate | Works |
+| Windows PC with NVIDIA RTX 4090 | LG UltraGear+ 3440 × 1440, 240 Hz | DisplayPort 1 | LG alternate | Works |
+
+**Standard DDC/CI** follows the published standard but has not been confirmed on a real monitor yet. The other LG alternate codes are also unconfirmed. If you try either, please open an issue with your monitor model, connection, protocol and whether it switched.
+
 ## Where settings live
 
 | Item | macOS | Windows |
