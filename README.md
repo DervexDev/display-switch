@@ -1,5 +1,12 @@
 # Display Switch
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+    <img src="docs/screenshot-light.png" width="560" alt="Display Switch settings with a USB microphone as the trigger and an LG monitor set to HDMI 2">
+  </picture>
+</p>
+
 Display Switch makes a directly connected monitor follow a USB KVM. Keep the high-refresh-rate video cable connected to the computer and let the USB button select the monitor input. The app changes the input through DDC/CI and leaves the resolution and refresh rate alone.
 
 A single desktop app contains the device picker, login installer and background watcher. It runs on Apple silicon Macs and x64 Windows PCs. No external switching utilities, USB drivers, setup scripts or configuration files are required to get started.
@@ -50,6 +57,9 @@ Standard uses VCP 0x60. LG alternate uses VCP 0xF4 with source address 0x50 incl
 **If the monitor stays on the wrong input**, check whether it remains visible from the other computer and whether the USB device actually moves. A successful send means the driver accepted a command. Some monitors report a misleading current input or block DDC from inactive ports. Docks and adapters can also block DDC. Try a direct cable, check for competing switchers and use the monitor buttons to recover. Try the single-computer setup above if necessary.
 
 ## Tested with
+
+> [!WARNING]
+> I made this project for my own setup, so the configuration below is the only one that has been tested. It may not work with other monitors, graphics cards or connections.
 
 | Computer | Monitor | Input | Protocol | Status |
 | --- | --- | --- | --- | --- |
